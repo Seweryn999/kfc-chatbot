@@ -2,24 +2,37 @@ import streamlit as st
 import chromadb
 import ollama
 
-st.set_page_config(page_title="KFC RAG Chatbot", page_icon="🍗")
+st.set_page_config(
+    page_title="KFC RAG Chatbot",
+    page_icon="🍗",
+    layout="wide"
+)
 
-st.title("Chatbot LLM + RAG dla menu KFC")
-st.write("Porównanie odpowiedzi modelu bez bazy wiedzy i z bazą wektorową.")
+st.title("KFC RAG Chatbot")
+st.write(
+    "Projekt pokazuje różnicę między zwykłym modelem LLM a modelem wspieranym przez RAG i bazę wektorową."
+)
 
 client = chromadb.PersistentClient(path="chroma_db")
-collection = client.get_or_create_collection(name="kfc_menu")
+collection = client.get_collection(name="kfc_menu")
 
-question = st.text_input("Zadaj pytanie o menu KFC:")
 
 def ask_llm(prompt):
     response = ollama.chat(
         model="gemma3",
         messages=[
-            {"role": "user", "content": prompt}
+            {
+                "role": "system",
+                "content": "Odpowiadaj krótko, konkretnie i po polsku."
+            },
+            {
+                "role": "user",
+                "content": prompt
+            }
         ]
     )
     return response["message"]["content"]
+
 
 def get_context(query):
     query_embedding = ollama.embeddings(
@@ -32,31 +45,58 @@ def get_context(query):
         n_results=3
     )
 
-    return "\n\n".join(results["documents"][0])
+    documents = results["documents"][0]
+    return "\n\n".join(documents)
+
+
+question = st.text_input(
+    "Zadaj pytanie o menu KFC:",
+    placeholder="Np. Ile kalorii ma Hot Wings?"
+)
 
 if question:
-    st.subheader("1. Odpowiedź modelu bez RAG")
-    raw_answer = ask_llm(question)
-    st.write(raw_answer)
+    left_col, right_col = st.columns(2)
 
-    st.subheader("2. Odpowiedź modelu z RAG")
+    with left_col:
+        st.subheader("Model bez RAG")
 
-    context = get_context(question)
+        raw_prompt = f"""
+        Odpowiedz na pytanie użytkownika bez korzystania z żadnej dodatkowej bazy wiedzy.
 
-    rag_prompt = f"""
-    Odpowiedz na pytanie użytkownika wyłącznie na podstawie poniższego kontekstu.
-    Jeśli nie ma informacji w kontekście, napisz: "Nie mam tej informacji w bazie wiedzy."
+        Pytanie:
+        {question}
+        """
 
-    KONTEKST:
-    {context}
+        raw_answer = ask_llm(raw_prompt)
+        st.info(raw_answer)
 
-    PYTANIE:
-    {question}
-    """
+    with right_col:
+        st.subheader("Model z RAG")
 
-    rag_answer = ask_llm(rag_prompt)
+        context = get_context(question)
 
-    st.write(rag_answer)
+        rag_prompt = f"""
+        Jesteś chatbotem odpowiadającym na pytania o menu KFC.
 
-    with st.expander("Pokaż znaleziony kontekst z bazy wektorowej"):
-        st.write(context)
+        Odpowiedz WYŁĄCZNIE na podstawie podanego kontekstu.
+        Nie zgaduj.
+        Jeżeli w kontekście nie ma odpowiedzi, napisz dokładnie:
+        "Nie mam tej informacji w bazie wiedzy."
+
+        Kontekst:
+        {context}
+
+        Pytanie użytkownika:
+        {question}
+
+        Odpowiedź:
+        """
+
+        rag_answer = ask_llm(rag_prompt)
+        st.success(rag_answer)
+
+    st.divider()
+
+    st.subheader("Kontekst znaleziony w bazie wektorowej")
+    with st.expander("Pokaż dokumenty zwrócone przez wyszukiwanie semantyczne"):
+        st.text(context)
